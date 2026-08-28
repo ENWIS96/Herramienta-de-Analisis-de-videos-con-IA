@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  serverExternalPackages: ["@google/genai"],
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "512mb",
+    },
+    proxyClientMaxBodySize: "512mb",
+  },
 };
 
 export default nextConfig;

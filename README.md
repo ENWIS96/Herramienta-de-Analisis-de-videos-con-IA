@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Analizador de demos Creatio
 
-## Getting Started
+Aplicación Next.js (App Router) que analiza grabaciones `.mp4` de Teams (hasta 20 minutos) con la API gratuita de Gemini y genera un desglose interactivo: resumen, capítulos con capturas y puntos clave.
 
-First, run the development server:
+## Requisitos
+
+- Node.js 20+
+- Una API key de [Google AI Studio](https://aistudio.google.com/apikey)
+
+## Instalación
+
+```bash
+npm install
+cp .env.local.example .env.local
+```
+
+Edita `.env.local` y coloca tu clave:
+
+```
+GEMINI_API_KEY=tu_api_key
+```
+
+## Desarrollo
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre [http://localhost:3000](http://localhost:3000), arrastra un `.mp4` e inicia el análisis. Durante el análisis actual el video se reproduce con `URL.createObjectURL`; al abrirlo desde el historial se sirve desde el almacenamiento local con soporte de rangos para conservar el seek por timestamp.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+El análisis de videos largos puede tardar varios minutos (subida, procesamiento `PROCESSING → ACTIVE` y generación JSON).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Elegir el modelo
 
-## Learn More
+El desplegable de la interfaz se llena con los modelos reales que admite tu API key (`GET /api/models`, filtrando los de imagen, audio y embeddings). La opción **Automático** usa la cadena por defecto.
 
-To learn more about Next.js, take a look at the following resources:
+Durante el análisis, el panel de progreso muestra cada intento con su modelo, el número de intento y el motivo del fallo si lo hay, y al final se marca con qué modelo se generó el resultado. El endpoint responde en NDJSON en streaming, así que los eventos aparecen en vivo.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Modelos y errores 503
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Los modelos gratuitos se saturan en horas punta y responden `503 UNAVAILABLE`. El endpoint reintenta con espera creciente y, si un modelo sigue caído o responde `404`, pasa al siguiente de la lista (`gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.7-flash`). El video ya subido se reutiliza, así que los reintentos no repiten la subida.
 
-## Deploy on Vercel
+Para fijar un modelo concreto, define `GEMINI_MODEL` en `.env.local`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Historial persistente
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Cada análisis exitoso se guarda automáticamente en:
+
+```text
+data/analyses/<id>/
+├── analysis.json
+├── video.mp4
+└── captures/
+    ├── 0.jpg
+    └── ...
+```
+
+Esta carpeta está excluida de Git porque contiene videos y datos privados. El historial persiste al cerrar el navegador y reiniciar Next.js. Para respaldarlo o moverlo a otro computador, copia la carpeta `data/analyses` junto con el proyecto.
+
+Opcionalmente puedes cambiar la ubicación con `ANALYSIS_DATA_DIR` en `.env.local`. El proceso que ejecuta Next.js necesita permisos de lectura y escritura sobre esa carpeta.
+
+Desde “Análisis guardados” puedes abrir un resultado sin volver a llamar a Gemini, reproducir el video, navegar por capítulos, descargar el informe Word o eliminar permanentemente todo el registro.
+
+## Informe Word
+
+El botón **Descargar Word** genera un `.docx` bajo demanda desde los datos guardados, sin dejar copias adicionales en disco. Estructura del documento:
+
+- Portada con título, archivo y tabla de metadatos (fecha, modelo, capítulos, capturas, tamaño).
+- Resumen ejecutivo destacado con barra de color.
+- Índice de contenido con la marca de tiempo de cada momento.
+- Un apartado por capítulo con badge de timestamp, captura a página completa y pie de figura numerado.
+- Puntos clave numerados y cierre.
+- Encabezado y pie con numeración "Página X de Y".
+
+Las capturas se insertan conservando su proporción real (leída del propio JPEG) y con interlineado explícito, que es lo que evita que Word las recorte a una franja.
